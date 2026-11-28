@@ -1,3 +1,4 @@
+import inspect
 from typing import Any, Dict, List, Optional
 
 from data.example_store import get_teacher_examples
@@ -15,19 +16,44 @@ def _interface_contract(task: Dict[str, Any]) -> str:
     sig = task["c_signature"]
     return (
         "Interface Contract:\n"
-        "1. Your code must include the required CUDA kernel declared with __global__.\n"
-        f"2. Your host wrapper must match the C++ signature: {sig}.\n"
-        "3. Your implementation must allocate its output tensor and launch the CUDA kernel.\n"
-        "4. Do not use PyTorch built-in operator shortcuts such as torch::relu, torch::sigmoid, "
-        "or at::native.\n"
-        "5. Wrap your complete, self-contained C++ and CUDA code inside a single ```cpp "
-        "code block.\n"
-        "6. Launch kernels on the active PyTorch CUDA stream (include c10/cuda/CUDAStream.h "
-        "and pass c10::cuda::getCurrentCUDAStream(x.device().index())), use contiguous inputs "
-        "(x.contiguous()), and guard empty tensors (numel == 0).\n"
+        "1. Include only standard CUDA/PyTorch headers: <torch/extension.h>, "
+        "<cuda_runtime.h>, and <c10/cuda/CUDAStream.h> (plus <float.h> or <cmath> if needed).\n"
+        "2. Define a custom CUDA kernel declared with __global__.\n"
+        f"3. Your host wrapper must match the exact C++ signature: {sig}.\n"
+        "4. Input x is a float32 CUDA tensor; convert with x.contiguous(), guard empty tensors "
+        "(numel == 0), allocate the output with torch::empty or torch::empty_like, and launch "
+        "the kernel on c10::cuda::getCurrentCUDAStream(x.device().index()).\n"
+        "5. Compute the operation inside your own __global__ kernel; do not call PyTorch math "
+        "or reduction ops on tensors (no torch::sigmoid, torch::softmax, x.max(), x.sum(), etc.).\n"
+        "6. Wrap your complete, self-contained C++ and CUDA code inside a single ```cpp "
+        "code block, with no extra text.\n"
     )
 
 
+def _reference_snippet(task: Dict[str, Any]) -> str:
+    fn = task.get("fn")
+    if fn is None:
+        return ""
+    try:
+        src = inspect.getsource(fn).strip()
+    except (OSError, TypeError):
+        return ""
+    shapes = task.get("shapes") or []
+    rank = len(shapes[0]) if shapes else None
+    shape_note = (
+        f"Input tensor dtype: float32, rank {rank}, example shapes: {shapes}.\n"
+        if rank
+        else ""
+    )
+    exact_note = (
+        "Numerical check: exact bit-for-bit float32 match required.\n"
+        if task.get("exact_match")
+        else f"Numerical check: rtol={task.get('rtol', 1e-4)}, atol={task.get('atol', 1e-4)}.\n"
+    )
+    return (
+        f"PyTorch Reference (exact semantics to match):\n```python\n{src}\n```\n"
+        f"{shape_note}{exact_note}\n"
+    )
 def _base_prompt(task_id: str) -> str:
     task = get_task(task_id)
     return (
@@ -35,9 +61,9 @@ def _base_prompt(task_id: str) -> str:
         "for the following operation:\n"
         f"Task: {task['name']}\n"
         f"Description: {task['description']}\n\n"
+        f"{_reference_snippet(task)}"
         f"{_interface_contract(task)}"
     )
-
 
 def select_scored_examples(
     task_id: str,
@@ -62,9 +88,15 @@ def select_scored_examples(
                 code = entry.code.strip()
                 if code and code not in seen_codes:
                     seen_codes.add(code)
+                    teacher_name = entry.metadata.get("teacher")
+                    name = (
+                        str(teacher_name)
+                        if teacher_name
+                        else f"archive_turn_{entry.turn_index}"
+                    )
                     examples.append(
                         {
-                            "name": f"archive_turn_{entry.turn_index}",
+                            "name": name,
                             "speedup": entry.speedup,
                             "verified": True,
                             "description": (
@@ -73,7 +105,6 @@ def select_scored_examples(
                             "code": code,
                         }
                     )
-
     for teacher in get_teacher_examples(task_id):
         code = str(teacher.get("code", "")).strip()
         if code and code not in seen_codes:
@@ -121,17 +152,17 @@ def _teacher_context(
     if include_scores:
         context += (
             "\nAnalysis and Synthesis Instructions:\n"
-            "Review the historical implementations and their speedups above. Identify memory "
-            "bottlenecks, instruction inefficiencies, or latency limits in the earlier versions. "
-            "Synthesize an improved implementation that achieves even higher throughput while "
-            "preserving strict numerical equivalence."
+            "Review the historical implementations and their measured speedups above. Identify "
+            "memory bottlenecks, poor occupancy, uncoalesced loads, or redundant work. Write a "
+            "genuinely different, faster CUDA kernel (do not copy or lightly rename an example "
+            "above; copied kernels receive zero reward) while preserving strict numerical "
+            "equivalence with the PyTorch reference."
         )
     else:
         context += (
             "\nAnalysis and Synthesis Instructions:\n"
-            "Review the historical implementations above and synthesize an improved "
-            "implementation that achieves higher throughput while preserving strict "
-            "numerical equivalence."
+            "Review the historical implementations above and write a genuinely different, "
+            "higher-throughput CUDA kernel while preserving strict numerical equivalence."
         )
     return context
 

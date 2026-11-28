@@ -1,0 +1,158 @@
+{
+  "model_name": "Qwen/Qwen2.5-Coder-14B-Instruct",
+  "seed": 635,
+  "num_examples": 6,
+  "num_epochs": 2,
+  "global_steps": 6,
+  "learning_rate": 3e-05,
+  "trainable_params": 68812800,
+  "all_params": 8232817664,
+  "trainable_pct": 0.835835,
+  "step_losses": [
+    {
+      "epoch": 0,
+      "step": 0,
+      "tasks": [
+        "swish"
+      ],
+      "teachers": [
+        "basic_elementwise_swish"
+      ],
+      "loss": 0.398903
+    },
+    {
+      "epoch": 0,
+      "step": 1,
+      "tasks": [
+        "channel_rmsnorm"
+      ],
+      "teachers": [
+        "warp_reduced_rmsnorm"
+      ],
+      "loss": 0.366449
+    },
+    {
+      "epoch": 0,
+      "step": 1,
+      "tasks": [
+        "swish"
+      ],
+      "teachers": [
+        "vectorized_float4_swish"
+      ],
+      "loss": 0.358963
+    },
+    {
+      "epoch": 0,
+      "step": 2,
+      "tasks": [
+        "column_max"
+      ],
+      "teachers": [
+        "unrolled_column_max"
+      ],
+      "loss": 0.368051
+    },
+    {
+      "epoch": 0,
+      "step": 2,
+      "tasks": [
+        "channel_rmsnorm"
+      ],
+      "teachers": [
+        "shared_mem_tree_rmsnorm"
+      ],
+      "loss": 0.374148
+    },
+    {
+      "epoch": 0,
+      "step": 3,
+      "tasks": [
+        "column_max"
+      ],
+      "teachers": [
+        "linear_column_scan"
+      ],
+      "loss": 0.332417
+    },
+    {
+      "epoch": 1,
+      "step": 3,
+      "tasks": [
+        "column_max"
+      ],
+      "teachers": [
+        "unrolled_column_max"
+      ],
+      "loss": 0.344557
+    },
+    {
+      "epoch": 1,
+      "step": 4,
+      "tasks": [
+        "channel_rmsnorm"
+      ],
+      "teachers": [
+        "warp_reduced_rmsnorm"
+      ],
+      "loss": 0.335886
+    },
+    {
+      "epoch": 1,
+      "step": 4,
+      "tasks": [
+        "column_max"
+      ],
+      "teachers": [
+        "linear_column_scan"
+      ],
+      "loss": 0.314528
+    },
+    {
+      "epoch": 1,
+      "step": 5,
+      "tasks": [
+        "swish"
+      ],
+      "teachers": [
+        "vectorized_float4_swish"
+      ],
+      "loss": 0.335142
+    },
+    {
+      "epoch": 1,
+      "step": 5,
+      "tasks": [
+        "swish"
+      ],
+      "teachers": [
+        "basic_elementwise_swish"
+      ],
+      "loss": 0.352667
+    },
+    {
+      "epoch": 1,
+      "step": 6,
+      "tasks": [
+        "channel_rmsnorm"
+      ],
+      "teachers": [
+        "shared_mem_tree_rmsnorm"
+      ],
+      "loss": 0.358576
+    }
+  ],
+  "environment": {
+    "timestamp": "2026-11-28T07:45:22.668183+00:00",
+    "git_commit": null,
+    "python": "",
+    "torch": "2.7.0",
+    "cuda_available": true,
+    "cuda_version": "12.8",
+    "gpu_count": 2,
+    "gpus": [
+      "NVIDIA GeForce RTX 3090",
+      "NVIDIA GeForce RTX 3090"
+    ]
+  }
+}

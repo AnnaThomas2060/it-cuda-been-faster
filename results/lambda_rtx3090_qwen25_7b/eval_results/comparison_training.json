@@ -1,0 +1,44 @@
+{
+  "split": "training",
+  "num_tasks": 3,
+  "arm_a_median_speedup": 0.15,
+  "arm_b_median_speedup": 0.73,
+  "median_difference": 0.0,
+  "median_difference_ci": [
+    -0.73,
+    0.01
+  ],
+  "mean_difference": -0.24,
+  "wins_a": 1,
+  "ties": 1,
+  "wins_b": 1,
+  "arm_a_correctness_rate": 0.6667,
+  "arm_b_correctness_rate": 1.0,
+  "correctness_difference": -0.3333,
+  "per_task": [
+    {
+      "task_id": "channel_rmsnorm",
+      "arm_a_speedup": 0.15,
+      "arm_b_speedup": 0.14,
+      "difference": 0.01,
+      "arm_a_correct": true,
+      "arm_b_correct": true
+    },
+    {
+      "task_id": "column_max",
+      "arm_a_speedup": 0.0,
+      "arm_b_speedup": 0.73,
+      "difference": -0.73,
+      "arm_a_correct": false,
+      "arm_b_correct": true
+    },
+    {
+      "task_id": "swish",
+      "arm_a_speedup": 2.41,
+      "arm_b_speedup": 2.41,
+      "difference": 0.0,
+      "arm_a_correct": true,
+      "arm_b_correct": true
+    }
+  ]
+}

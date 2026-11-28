@@ -1,0 +1,1305 @@
+{
+  "total_tasks": 6,
+  "total_attempts": 6,
+  "compile_count": 5,
+  "compile_rate": 0.8333,
+  "correct_count": 3,
+  "correctness_rate": 0.5,
+  "unresolved_timing_count": 0,
+  "copy_rate": 0.0,
+  "attempt_correctness_rate": 0.5,
+  "fast_1_0_rate": 0.1667,
+  "fast_1_1_rate": 0.1667,
+  "median_speedup": 0.74,
+  "mean_speedup": 1.1,
+  "p25_speedup": 0.15,
+  "p75_speedup": 2.41,
+  "median_speedup_ci": [
+    0.15,
+    2.41
+  ],
+  "best_speedup": 2.41,
+  "mean_tokens_generated": 1312.0,
+  "mean_generation_time_sec": 490.972,
+  "tasks": [
+    {
+      "task_id": "swish",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": true,
+      "is_stable": true,
+      "speedup": 2.41,
+      "status": "ok",
+      "error_message": null,
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void swish_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    while (idx < n) {\n        float x = input[idx];\n        output[idx] = x * (1.0f / (1.0f + expf(-x)));\n        idx += blockDim.x * gridDim.x;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    if (x.numel() == 0) {\n        return output;\n    }\n\n    const int n = x.numel();\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    swish_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}",
+      "turns_executed": 1,
+      "tokens_generated": 272,
+      "generation_time_sec": 134.7597,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "ok",
+          "speedup": 2.41,
+          "reward": 1.2796267475025638,
+          "feedback": "Correct kernel. Measured speedup 2.41x. Memory bandwidth 803.9 GB/s. Bandwidth delta +141.93%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void swish_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    while (idx < n) {\n        float x = input[idx];\n        output[idx] = x * (1.0f / (1.0f + expf(-x)));\n        idx += blockDim.x * gridDim.x;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    if (x.numel() == 0) {\n        return output;\n    }\n\n    const int n = x.numel();\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    swish_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "column_max",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": true,
+      "is_stable": true,
+      "speedup": 0.74,
+      "status": "ok",
+      "error_message": null,
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1369,
+      "generation_time_sec": 485.3759,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "ok",
+          "speedup": 0.74,
+          "reward": 0.27319381063048853,
+          "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.3 GB/s. Bandwidth delta -26.81%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "ok",
+          "speedup": 0.74,
+          "reward": 0.27316992719549893,
+          "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.6 GB/s. Bandwidth delta -26.83%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <float.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "ok",
+          "speedup": 0.74,
+          "reward": 0.27324503706440334,
+          "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.5 GB/s. Bandwidth delta -26.75%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "ok",
+          "speedup": 0.74,
+          "reward": 0.27325157841739367,
+          "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.8 GB/s. Bandwidth delta -26.75%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "channel_rmsnorm",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": true,
+      "is_stable": true,
+      "speedup": 0.15,
+      "status": "ok",
+      "error_message": null,
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        int j = idx % c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        output[idx] = input[idx] * inv_sqrt;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1457,
+      "generation_time_sec": 923.672,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "ok",
+          "speedup": 0.15,
+          "reward": 0.2139890667936004,
+          "feedback": "Correct kernel. Measured speedup 0.15x. Memory bandwidth 8.4 GB/s. Bandwidth delta -86.01%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        int j = idx % c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        output[idx] = input[idx] * inv_sqrt;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "ok",
+          "speedup": 0.05,
+          "reward": 0.20458045085026288,
+          "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.42%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "ok",
+          "speedup": 0.05,
+          "reward": 0.20451570424720125,
+          "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.48%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "ok",
+          "speedup": 0.05,
+          "reward": 0.20448521310782547,
+          "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.51%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "average_pooling_2d",
+      "mode": "multi_turn",
+      "compiled": false,
+      "numerically_correct": false,
+      "is_stable": false,
+      "speedup": 0.0,
+      "status": "compile_error",
+      "error_message": "Compilation failed: /tmp/average_pooling_2d_hde0t735/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_hde0t735/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1788,
+      "generation_time_sec": 175.6306,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "compile_error",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_521260fq/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_521260fq/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "compile_error",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_vjlkb3lm/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_vjlkb3lm/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "compile_error",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_9_9i8quw/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_9_9i8quw/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "compile_error",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_hde0t735/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_hde0t735/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "softmax",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": false,
+      "is_stable": false,
+      "speedup": 0.0,
+      "status": "incorrect",
+      "error_message": "Values differ for shape (7, 257): Tensor-likes are not close!",
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        output[row * d + col] = exp(input[row * d + col] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1488,
+      "generation_time_sec": 914.2461,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. ========= COMPUTE-SANITIZER\n/usr/lib/python3/dist-packages/torch/utils/cpp_extension.py:2376: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. \nIf this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].\n  warnings.warn(\n========= Error: process didn't terminate successfully\n========= Target application returned an error\n========= ERROR SUMMARY: 0 errors",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx >= n * d) return;\n\n    int row = idx / d;\n    float max_val = -FLT_MAX;\n    for (int j = 0; j < d; ++j) {\n        max_val = fmax(max_val, input[row * d + j]);\n    }\n\n    float sum_exp = 0.0f;\n    for (int j = 0; j < d; ++j) {\n        sum_exp += exp(input[row * d + j] - max_val);\n    }\n\n    for (int j = 0; j < d; ++j) {\n        output[row * d + j] = exp(input[row * d + j] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::empty_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * d + threads_per_block - 1) / threads_per_block;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        atomicAdd(&output[row * d + col], exp(input[row * d + col] - max_val) / sum_exp);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        atomicAdd(&output[row * d + col], exp(input[row * d + col] - max_val) / sum_exp);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        output[row * d + col] = exp(input[row * d + col] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "cumsum",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": false,
+      "is_stable": false,
+      "speedup": 0.0,
+      "status": "incorrect",
+      "error_message": "Values differ for shape (3, 33): Tensor-likes are not close!",
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    __shared__ float sdata[256];\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1498,
+      "generation_time_sec": 312.1476,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n) {\n        output[idx] = input[idx];\n        for (int i = 1; i <= idx; ++i) {\n            output[idx] += input[idx - i];\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n) {\n        float sum = 0.0f;\n        for (int i = 0; i <= idx; ++i) {\n            sum += input[i];\n        }\n        output[idx] = sum;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    extern __shared__ float sdata[];\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    __shared__ float sdata[256];\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        }
+      ]
+    }
+  ],
+  "task_best": [
+    {
+      "task_id": "swish",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": true,
+      "is_stable": true,
+      "speedup": 2.41,
+      "status": "ok",
+      "error_message": null,
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void swish_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    while (idx < n) {\n        float x = input[idx];\n        output[idx] = x * (1.0f / (1.0f + expf(-x)));\n        idx += blockDim.x * gridDim.x;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    if (x.numel() == 0) {\n        return output;\n    }\n\n    const int n = x.numel();\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    swish_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}",
+      "turns_executed": 1,
+      "tokens_generated": 272,
+      "generation_time_sec": 134.7597,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "ok",
+          "speedup": 2.41,
+          "reward": 1.2796267475025638,
+          "feedback": "Correct kernel. Measured speedup 2.41x. Memory bandwidth 803.9 GB/s. Bandwidth delta +141.93%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void swish_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    while (idx < n) {\n        float x = input[idx];\n        output[idx] = x * (1.0f / (1.0f + expf(-x)));\n        idx += blockDim.x * gridDim.x;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    if (x.numel() == 0) {\n        return output;\n    }\n\n    const int n = x.numel();\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    swish_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "column_max",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": true,
+      "is_stable": true,
+      "speedup": 0.74,
+      "status": "ok",
+      "error_message": null,
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1369,
+      "generation_time_sec": 485.3759,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "ok",
+          "speedup": 0.74,
+          "reward": 0.27319381063048853,
+          "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.3 GB/s. Bandwidth delta -26.81%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "ok",
+          "speedup": 0.74,
+          "reward": 0.27316992719549893,
+          "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.6 GB/s. Bandwidth delta -26.83%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <float.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "ok",
+          "speedup": 0.74,
+          "reward": 0.27324503706440334,
+          "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.5 GB/s. Bandwidth delta -26.75%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "ok",
+          "speedup": 0.74,
+          "reward": 0.27325157841739367,
+          "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.8 GB/s. Bandwidth delta -26.75%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "channel_rmsnorm",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": true,
+      "is_stable": true,
+      "speedup": 0.15,
+      "status": "ok",
+      "error_message": null,
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        int j = idx % c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        output[idx] = input[idx] * inv_sqrt;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1457,
+      "generation_time_sec": 923.672,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "ok",
+          "speedup": 0.15,
+          "reward": 0.2139890667936004,
+          "feedback": "Correct kernel. Measured speedup 0.15x. Memory bandwidth 8.4 GB/s. Bandwidth delta -86.01%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        int j = idx % c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        output[idx] = input[idx] * inv_sqrt;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "ok",
+          "speedup": 0.05,
+          "reward": 0.20458045085026288,
+          "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.42%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "ok",
+          "speedup": 0.05,
+          "reward": 0.20451570424720125,
+          "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.48%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "ok",
+          "speedup": 0.05,
+          "reward": 0.20448521310782547,
+          "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.51%.",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "average_pooling_2d",
+      "mode": "multi_turn",
+      "compiled": false,
+      "numerically_correct": false,
+      "is_stable": false,
+      "speedup": 0.0,
+      "status": "compile_error",
+      "error_message": "Compilation failed: /tmp/average_pooling_2d_hde0t735/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_hde0t735/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1788,
+      "generation_time_sec": 175.6306,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "compile_error",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_521260fq/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_521260fq/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "compile_error",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_vjlkb3lm/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_vjlkb3lm/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "compile_error",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_9_9i8quw/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_9_9i8quw/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "compile_error",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_hde0t735/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_hde0t735/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "softmax",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": false,
+      "is_stable": false,
+      "speedup": 0.0,
+      "status": "incorrect",
+      "error_message": "Values differ for shape (7, 257): Tensor-likes are not close!",
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        output[row * d + col] = exp(input[row * d + col] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1488,
+      "generation_time_sec": 914.2461,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. ========= COMPUTE-SANITIZER\n/usr/lib/python3/dist-packages/torch/utils/cpp_extension.py:2376: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. \nIf this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].\n  warnings.warn(\n========= Error: process didn't terminate successfully\n========= Target application returned an error\n========= ERROR SUMMARY: 0 errors",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx >= n * d) return;\n\n    int row = idx / d;\n    float max_val = -FLT_MAX;\n    for (int j = 0; j < d; ++j) {\n        max_val = fmax(max_val, input[row * d + j]);\n    }\n\n    float sum_exp = 0.0f;\n    for (int j = 0; j < d; ++j) {\n        sum_exp += exp(input[row * d + j] - max_val);\n    }\n\n    for (int j = 0; j < d; ++j) {\n        output[row * d + j] = exp(input[row * d + j] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::empty_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * d + threads_per_block - 1) / threads_per_block;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        atomicAdd(&output[row * d + col], exp(input[row * d + col] - max_val) / sum_exp);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        atomicAdd(&output[row * d + col], exp(input[row * d + col] - max_val) / sum_exp);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        output[row * d + col] = exp(input[row * d + col] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+        }
+      ]
+    },
+    {
+      "task_id": "cumsum",
+      "mode": "multi_turn",
+      "compiled": true,
+      "numerically_correct": false,
+      "is_stable": false,
+      "speedup": 0.0,
+      "status": "incorrect",
+      "error_message": "Values differ for shape (3, 33): Tensor-likes are not close!",
+      "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    __shared__ float sdata[256];\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}",
+      "turns_executed": 4,
+      "tokens_generated": 1498,
+      "generation_time_sec": 312.1476,
+      "turn_records": [
+        {
+          "turn_index": 0,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n) {\n        output[idx] = input[idx];\n        for (int i = 1; i <= idx; ++i) {\n            output[idx] += input[idx - i];\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 1,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n) {\n        float sum = 0.0f;\n        for (int i = 0; i <= idx; ++i) {\n            sum += input[i];\n        }\n        output[idx] = sum;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 2,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    extern __shared__ float sdata[];\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        },
+        {
+          "turn_index": 3,
+          "status": "incorrect",
+          "speedup": 0.0,
+          "reward": 0.0,
+          "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+          "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    __shared__ float sdata[256];\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+        }
+      ]
+    }
+  ],
+  "by_split": {
+    "training": {
+      "total_tasks": 3,
+      "total_attempts": 3,
+      "compile_count": 3,
+      "compile_rate": 1.0,
+      "correct_count": 3,
+      "correctness_rate": 1.0,
+      "unresolved_timing_count": 0,
+      "copy_rate": 0.0,
+      "attempt_correctness_rate": 1.0,
+      "fast_1_0_rate": 0.3333,
+      "fast_1_1_rate": 0.3333,
+      "median_speedup": 0.74,
+      "mean_speedup": 1.1,
+      "p25_speedup": 0.15,
+      "p75_speedup": 2.41,
+      "median_speedup_ci": [
+        0.15,
+        2.41
+      ],
+      "best_speedup": 2.41,
+      "mean_tokens_generated": 1032.67,
+      "mean_generation_time_sec": 514.6025,
+      "tasks": [
+        {
+          "task_id": "swish",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": true,
+          "is_stable": true,
+          "speedup": 2.41,
+          "status": "ok",
+          "error_message": null,
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void swish_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    while (idx < n) {\n        float x = input[idx];\n        output[idx] = x * (1.0f / (1.0f + expf(-x)));\n        idx += blockDim.x * gridDim.x;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    if (x.numel() == 0) {\n        return output;\n    }\n\n    const int n = x.numel();\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    swish_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}",
+          "turns_executed": 1,
+          "tokens_generated": 272,
+          "generation_time_sec": 134.7597,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "ok",
+              "speedup": 2.41,
+              "reward": 1.2796267475025638,
+              "feedback": "Correct kernel. Measured speedup 2.41x. Memory bandwidth 803.9 GB/s. Bandwidth delta +141.93%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void swish_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    while (idx < n) {\n        float x = input[idx];\n        output[idx] = x * (1.0f / (1.0f + expf(-x)));\n        idx += blockDim.x * gridDim.x;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    if (x.numel() == 0) {\n        return output;\n    }\n\n    const int n = x.numel();\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    swish_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            }
+          ]
+        },
+        {
+          "task_id": "column_max",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": true,
+          "is_stable": true,
+          "speedup": 0.74,
+          "status": "ok",
+          "error_message": null,
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1369,
+          "generation_time_sec": 485.3759,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "ok",
+              "speedup": 0.74,
+              "reward": 0.27319381063048853,
+              "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.3 GB/s. Bandwidth delta -26.81%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "ok",
+              "speedup": 0.74,
+              "reward": 0.27316992719549893,
+              "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.6 GB/s. Bandwidth delta -26.83%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <float.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "ok",
+              "speedup": 0.74,
+              "reward": 0.27324503706440334,
+              "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.5 GB/s. Bandwidth delta -26.75%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "ok",
+              "speedup": 0.74,
+              "reward": 0.27325157841739367,
+              "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.8 GB/s. Bandwidth delta -26.75%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+            }
+          ]
+        },
+        {
+          "task_id": "channel_rmsnorm",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": true,
+          "is_stable": true,
+          "speedup": 0.15,
+          "status": "ok",
+          "error_message": null,
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        int j = idx % c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        output[idx] = input[idx] * inv_sqrt;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1457,
+          "generation_time_sec": 923.672,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "ok",
+              "speedup": 0.15,
+              "reward": 0.2139890667936004,
+              "feedback": "Correct kernel. Measured speedup 0.15x. Memory bandwidth 8.4 GB/s. Bandwidth delta -86.01%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        int j = idx % c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        output[idx] = input[idx] * inv_sqrt;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "ok",
+              "speedup": 0.05,
+              "reward": 0.20458045085026288,
+              "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.42%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "ok",
+              "speedup": 0.05,
+              "reward": 0.20451570424720125,
+              "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.48%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "ok",
+              "speedup": 0.05,
+              "reward": 0.20448521310782547,
+              "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.51%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+            }
+          ]
+        }
+      ],
+      "task_best": [
+        {
+          "task_id": "swish",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": true,
+          "is_stable": true,
+          "speedup": 2.41,
+          "status": "ok",
+          "error_message": null,
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void swish_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    while (idx < n) {\n        float x = input[idx];\n        output[idx] = x * (1.0f / (1.0f + expf(-x)));\n        idx += blockDim.x * gridDim.x;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    if (x.numel() == 0) {\n        return output;\n    }\n\n    const int n = x.numel();\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    swish_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}",
+          "turns_executed": 1,
+          "tokens_generated": 272,
+          "generation_time_sec": 134.7597,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "ok",
+              "speedup": 2.41,
+              "reward": 1.2796267475025638,
+              "feedback": "Correct kernel. Measured speedup 2.41x. Memory bandwidth 803.9 GB/s. Bandwidth delta +141.93%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void swish_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    while (idx < n) {\n        float x = input[idx];\n        output[idx] = x * (1.0f / (1.0f + expf(-x)));\n        idx += blockDim.x * gridDim.x;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    if (x.numel() == 0) {\n        return output;\n    }\n\n    const int n = x.numel();\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    swish_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            }
+          ]
+        },
+        {
+          "task_id": "column_max",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": true,
+          "is_stable": true,
+          "speedup": 0.74,
+          "status": "ok",
+          "error_message": null,
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1369,
+          "generation_time_sec": 485.3759,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "ok",
+              "speedup": 0.74,
+              "reward": 0.27319381063048853,
+              "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.3 GB/s. Bandwidth delta -26.81%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "ok",
+              "speedup": 0.74,
+              "reward": 0.27316992719549893,
+              "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.6 GB/s. Bandwidth delta -26.83%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <float.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "ok",
+              "speedup": 0.74,
+              "reward": 0.27324503706440334,
+              "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.5 GB/s. Bandwidth delta -26.75%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "ok",
+              "speedup": 0.74,
+              "reward": 0.27325157841739367,
+              "feedback": "Correct kernel. Measured speedup 0.74x. Memory bandwidth 271.8 GB/s. Bandwidth delta -26.75%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void column_max_kernel(const float* input, float* output, int rows, int cols) {\n    int col = blockIdx.x * blockDim.x + threadIdx.x;\n    if (col < cols) {\n        float max_val = -FLT_MAX;\n        for (int row = 0; row < rows; ++row) {\n            max_val = fmaxf(max_val, input[row * cols + col]);\n        }\n        output[col] = max_val;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x);\n    }\n\n    int rows = x_contig.size(0);\n    int cols = x_contig.size(1);\n\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty({cols}, options);\n\n    const float* input_ptr = x_contig.data_ptr<float>();\n    float* output_ptr = output.data_ptr<float>();\n\n    int threads_per_block = 256;\n    int blocks_per_grid = (cols + threads_per_block - 1) / threads_per_block;\n\n    cudaStream_t stream = c10::cuda::getCurrentCUDAStream(x.device().index());\n    column_max_kernel<<<blocks_per_grid, threads_per_block, 0, stream>>>(input_ptr, output_ptr, rows, cols);\n\n    return output;\n}"
+            }
+          ]
+        },
+        {
+          "task_id": "channel_rmsnorm",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": true,
+          "is_stable": true,
+          "speedup": 0.15,
+          "status": "ok",
+          "error_message": null,
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        int j = idx % c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        output[idx] = input[idx] * inv_sqrt;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1457,
+          "generation_time_sec": 923.672,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "ok",
+              "speedup": 0.15,
+              "reward": 0.2139890667936004,
+              "feedback": "Correct kernel. Measured speedup 0.15x. Memory bandwidth 8.4 GB/s. Bandwidth delta -86.01%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        int j = idx % c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        output[idx] = input[idx] * inv_sqrt;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "ok",
+              "speedup": 0.05,
+              "reward": 0.20458045085026288,
+              "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.42%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "ok",
+              "speedup": 0.05,
+              "reward": 0.20451570424720125,
+              "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.48%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "ok",
+              "speedup": 0.05,
+              "reward": 0.20448521310782547,
+              "feedback": "Correct kernel. Measured speedup 0.05x. Memory bandwidth 2.7 GB/s. Bandwidth delta -95.51%.",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void channel_rmsnorm_kernel(const float* input, float* output, float eps, int n, int c) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n * c) {\n        int i = idx / c;\n        float sum = 0.0f;\n        for (int k = 0; k < c; ++k) {\n            sum += input[i * c + k] * input[i * c + k];\n        }\n        sum /= c;\n        sum += eps;\n        float inv_sqrt = 1.0f / sqrt(sum);\n        for (int k = 0; k < c; ++k) {\n            output[i * c + k] = input[i * c + k] * inv_sqrt;\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto options = torch::TensorOptions().dtype(torch::kFloat32).device(x.device());\n    auto output = torch::empty_like(x, options);\n    const float eps = 1e-5;\n    int n = x.size(0);\n    int c = x.size(1);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * c + threads_per_block - 1) / threads_per_block;\n\n    channel_rmsnorm_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x.data_ptr<float>(), output.data_ptr<float>(), eps, n, c);\n\n    return output;\n}"
+            }
+          ]
+        }
+      ]
+    },
+    "holdout": {
+      "total_tasks": 3,
+      "total_attempts": 3,
+      "compile_count": 2,
+      "compile_rate": 0.6667,
+      "correct_count": 0,
+      "correctness_rate": 0.0,
+      "unresolved_timing_count": 0,
+      "copy_rate": 0.0,
+      "attempt_correctness_rate": 0.0,
+      "fast_1_0_rate": 0.0,
+      "fast_1_1_rate": 0.0,
+      "median_speedup": 0.0,
+      "mean_speedup": 0.0,
+      "p25_speedup": 0.0,
+      "p75_speedup": 0.0,
+      "median_speedup_ci": [
+        0.0,
+        0.0
+      ],
+      "best_speedup": 0.0,
+      "mean_tokens_generated": 1591.33,
+      "mean_generation_time_sec": 467.3414,
+      "tasks": [
+        {
+          "task_id": "average_pooling_2d",
+          "mode": "multi_turn",
+          "compiled": false,
+          "numerically_correct": false,
+          "is_stable": false,
+          "speedup": 0.0,
+          "status": "compile_error",
+          "error_message": "Compilation failed: /tmp/average_pooling_2d_hde0t735/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_hde0t735/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1788,
+          "generation_time_sec": 175.6306,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "compile_error",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_521260fq/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_521260fq/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "compile_error",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_vjlkb3lm/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_vjlkb3lm/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "compile_error",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_9_9i8quw/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_9_9i8quw/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "compile_error",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_hde0t735/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_hde0t735/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+            }
+          ]
+        },
+        {
+          "task_id": "softmax",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": false,
+          "is_stable": false,
+          "speedup": 0.0,
+          "status": "incorrect",
+          "error_message": "Values differ for shape (7, 257): Tensor-likes are not close!",
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        output[row * d + col] = exp(input[row * d + col] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1488,
+          "generation_time_sec": 914.2461,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. ========= COMPUTE-SANITIZER\n/usr/lib/python3/dist-packages/torch/utils/cpp_extension.py:2376: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. \nIf this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].\n  warnings.warn(\n========= Error: process didn't terminate successfully\n========= Target application returned an error\n========= ERROR SUMMARY: 0 errors",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx >= n * d) return;\n\n    int row = idx / d;\n    float max_val = -FLT_MAX;\n    for (int j = 0; j < d; ++j) {\n        max_val = fmax(max_val, input[row * d + j]);\n    }\n\n    float sum_exp = 0.0f;\n    for (int j = 0; j < d; ++j) {\n        sum_exp += exp(input[row * d + j] - max_val);\n    }\n\n    for (int j = 0; j < d; ++j) {\n        output[row * d + j] = exp(input[row * d + j] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::empty_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * d + threads_per_block - 1) / threads_per_block;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        atomicAdd(&output[row * d + col], exp(input[row * d + col] - max_val) / sum_exp);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        atomicAdd(&output[row * d + col], exp(input[row * d + col] - max_val) / sum_exp);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        output[row * d + col] = exp(input[row * d + col] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+            }
+          ]
+        },
+        {
+          "task_id": "cumsum",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": false,
+          "is_stable": false,
+          "speedup": 0.0,
+          "status": "incorrect",
+          "error_message": "Values differ for shape (3, 33): Tensor-likes are not close!",
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    __shared__ float sdata[256];\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1498,
+          "generation_time_sec": 312.1476,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n) {\n        output[idx] = input[idx];\n        for (int i = 1; i <= idx; ++i) {\n            output[idx] += input[idx - i];\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n) {\n        float sum = 0.0f;\n        for (int i = 0; i <= idx; ++i) {\n            sum += input[i];\n        }\n        output[idx] = sum;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    extern __shared__ float sdata[];\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    __shared__ float sdata[256];\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            }
+          ]
+        }
+      ],
+      "task_best": [
+        {
+          "task_id": "average_pooling_2d",
+          "mode": "multi_turn",
+          "compiled": false,
+          "numerically_correct": false,
+          "is_stable": false,
+          "speedup": 0.0,
+          "status": "compile_error",
+          "error_message": "Compilation failed: /tmp/average_pooling_2d_hde0t735/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_hde0t735/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1788,
+          "generation_time_sec": 175.6306,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "compile_error",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_521260fq/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_521260fq/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "compile_error",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_vjlkb3lm/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_vjlkb3lm/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "compile_error",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_9_9i8quw/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_9_9i8quw/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "compile_error",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Compilation failed. Compilation failed: /tmp/average_pooling_2d_hde0t735/build/cuda.cu(12): error: class \"uint3\" has no member \"w\"\n/tmp/average_pooling_2d_hde0t735/build/cuda.cu(35): error: no instance of constructor \"dim3::dim3\" matches the argument list",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void avg_pool2d_kernel(const float* input, float* output, int batch_size, int in_channels, int in_height, int in_width) {\n    int b = blockIdx.x;\n    int c = blockIdx.y;\n    int h = blockIdx.z * 2;\n    int w = blockIdx.w * 2;\n\n    if (h + 1 >= in_height || w + 1 >= in_width) return;\n\n    float sum = 0.0f;\n    for (int i = 0; i < 2; ++i) {\n        for (int j = 0; j < 2; ++j) {\n            sum += input[(b * in_channels + c) * in_height * in_width + (h + i) * in_width + w + j];\n        }\n    }\n    output[(b * in_channels + c) * (in_height / 2) * (in_width / 2) + h * (in_width / 2) + w] = sum / 4.0f;\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) return x_contig;\n\n    auto output = torch::empty_like(x_contig);\n    const int batch_size = x_contig.size(0);\n    const int in_channels = x_contig.size(1);\n    const int in_height = x_contig.size(2);\n    const int in_width = x_contig.size(3);\n\n    dim3 grid(batch_size, in_channels, in_height / 2, in_width / 2);\n    dim3 block(1, 1, 1);\n\n    avg_pool2d_kernel<<<grid, block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), batch_size, in_channels, in_height, in_width);\n\n    return output;\n}"
+            }
+          ]
+        },
+        {
+          "task_id": "softmax",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": false,
+          "is_stable": false,
+          "speedup": 0.0,
+          "status": "incorrect",
+          "error_message": "Values differ for shape (7, 257): Tensor-likes are not close!",
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        output[row * d + col] = exp(input[row * d + col] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1488,
+          "generation_time_sec": 914.2461,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. ========= COMPUTE-SANITIZER\n/usr/lib/python3/dist-packages/torch/utils/cpp_extension.py:2376: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. \nIf this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].\n  warnings.warn(\n========= Error: process didn't terminate successfully\n========= Target application returned an error\n========= ERROR SUMMARY: 0 errors",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx >= n * d) return;\n\n    int row = idx / d;\n    float max_val = -FLT_MAX;\n    for (int j = 0; j < d; ++j) {\n        max_val = fmax(max_val, input[row * d + j]);\n    }\n\n    float sum_exp = 0.0f;\n    for (int j = 0; j < d; ++j) {\n        sum_exp += exp(input[row * d + j] - max_val);\n    }\n\n    for (int j = 0; j < d; ++j) {\n        output[row * d + j] = exp(input[row * d + j] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::empty_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n * d + threads_per_block - 1) / threads_per_block;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        atomicAdd(&output[row * d + col], exp(input[row * d + col] - max_val) / sum_exp);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        atomicAdd(&output[row * d + col], exp(input[row * d + col] - max_val) / sum_exp);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (7, 257): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n#include <cmath>\n#include <float.h>\n\n__global__ void softmax_kernel(const float* input, float* output, int n, int d) {\n    int row = blockIdx.x;\n    int col = threadIdx.x;\n\n    if (col < d) {\n        float max_val = -FLT_MAX;\n        for (int j = 0; j < d; ++j) {\n            max_val = fmax(max_val, input[row * d + j]);\n        }\n\n        float sum_exp = 0.0f;\n        for (int j = 0; j < d; ++j) {\n            sum_exp += exp(input[row * d + j] - max_val);\n        }\n\n        output[row * d + col] = exp(input[row * d + col] - max_val) / sum_exp;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return torch::empty_like(x_contig);\n    }\n\n    int n = x_contig.size(0);\n    int d = x_contig.size(1);\n\n    auto output = torch::zeros_like(x_contig, torch::kCUDA);\n\n    const int threads_per_block = 256;\n    const int blocks_per_grid = n;\n\n    softmax_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(\n        x_contig.data_ptr<float>(), output.data_ptr<float>(), n, d\n    );\n\n    return output;\n}"
+            }
+          ]
+        },
+        {
+          "task_id": "cumsum",
+          "mode": "multi_turn",
+          "compiled": true,
+          "numerically_correct": false,
+          "is_stable": false,
+          "speedup": 0.0,
+          "status": "incorrect",
+          "error_message": "Values differ for shape (3, 33): Tensor-likes are not close!",
+          "completion": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    __shared__ float sdata[256];\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}",
+          "turns_executed": 4,
+          "tokens_generated": 1498,
+          "generation_time_sec": 312.1476,
+          "turn_records": [
+            {
+              "turn_index": 0,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n) {\n        output[idx] = input[idx];\n        for (int i = 1; i <= idx; ++i) {\n            output[idx] += input[idx - i];\n        }\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 1,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int idx = blockIdx.x * blockDim.x + threadIdx.x;\n    if (idx < n) {\n        float sum = 0.0f;\n        for (int i = 0; i <= idx; ++i) {\n            sum += input[i];\n        }\n        output[idx] = sum;\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 2,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    extern __shared__ float sdata[];\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            },
+            {
+              "turn_index": 3,
+              "status": "incorrect",
+              "speedup": 0.0,
+              "reward": 0.0,
+              "feedback": "Numerical validation failed. Values differ for shape (3, 33): Tensor-likes are not close!",
+              "code": "#include <torch/extension.h>\n#include <cuda_runtime.h>\n#include <c10/cuda/CUDAStream.h>\n\n__global__ void cumsum_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    __shared__ float sdata[256];\n    sdata[tid] = (i < n) ? input[i] : 0.0f;\n    __syncthreads();\n\n    for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n        if (tid < s) {\n            sdata[tid] += sdata[tid + s];\n        }\n        __syncthreads();\n    }\n\n    if (tid == 0) {\n        output[blockIdx.x] = sdata[0];\n    }\n}\n\n__global__ void cumsum_scan_kernel(const float* input, float* output, int n) {\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n\n    if (i < n) {\n        output[i] = input[i] + (i > 0 ? output[i - 1] : 0.0f);\n    }\n}\n\ntorch::Tensor run_cuda(torch::Tensor x) {\n    auto x_contig = x.contiguous();\n    if (x_contig.numel() == 0) {\n        return x_contig;\n    }\n\n    auto output = torch::empty_like(x_contig);\n    const int n = x_contig.size(-1);\n    const int threads_per_block = 256;\n    const int blocks_per_grid = (n + threads_per_block - 1) / threads_per_block;\n\n    // First pass: compute prefix sums\n    cumsum_kernel<<<blocks_per_grid, threads_per_block, threads_per_block * sizeof(float), c10::cuda::getCurrentCUDAStream(x.device().index())>>>(x_contig.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    // Second pass: scan to get cumulative sums\n    cumsum_scan_kernel<<<blocks_per_grid, threads_per_block, 0, c10::cuda::getCurrentCUDAStream(x.device().index())>>>(output.data_ptr<float>(), output.data_ptr<float>(), n);\n\n    return output;\n}"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "metadata": {
+    "mode": "multi_turn",
+    "prompt_mode": "reference_only",
+    "num_samples": 1,
+    "do_sample": false,
+    "temperature": null,
+    "config": {
+      "mode": "multi_turn",
+      "base_model_name": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "dev_model_name": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "tiny_model_name": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+      "use_dev_model": false,
+      "use_tiny_model": false,
+      "model_revision": null,
+      "sft_adapter_path": "outputs_qwen25_7b/sft_warmup/final_adapter",
+      "device": "cuda:0",
+      "verifier_device": "cuda:1",
+      "device_map": null,
+      "load_in_4bit": true,
+      "bnb_4bit_quant_type": "nf4",
+      "bnb_4bit_use_double_quant": true,
+      "attn_implementation": "sdpa",
+      "trust_remote_code": true,
+      "local_files_only": false,
+      "cache_dir": null,
+      "lora_r": 16,
+      "lora_alpha": 32,
+      "lora_dropout": 0.0,
+      "lora_bias": "none",
+      "target_modules": [
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj"
+      ],
+      "learning_rate": 2e-05,
+      "weight_decay": 0.01,
+      "beta": 0.0,
+      "num_generations": 4,
+      "group_size": 4,
+      "per_device_train_batch_size": 1,
+      "gradient_accumulation_steps": 4,
+      "max_steps": 12,
+      "num_train_epochs": 1,
+      "max_prompt_length": 3072,
+      "max_completion_length": 1024,
+      "temperature": 0.8,
+      "top_p": 0.95,
+      "top_k": 40,
+      "min_p": null,
+      "repetition_penalty": 1.05,
+      "seed": 635,
+      "data_seed": 635,
+      "gradient_checkpointing": true,
+      "bf16": true,
+      "fp16": false,
+      "logging_steps": 1,
+      "save_steps": 4,
+      "save_total_limit": 2,
+      "warmup_ratio": 0.03,
+      "lr_scheduler_type": "cosine",
+      "max_grad_norm": 1.0,
+      "loss_type": "dr_grpo",
+      "dr_grpo_l_norm": 1024,
+      "epsilon": 0.2,
+      "epsilon_high": 0.28,
+      "scale_rewards": false,
+      "mask_truncated_completions": true,
+      "report_to": "none",
+      "run_name": "msai635_multiturn",
+      "num_turns": 2,
+      "eval_turns": 4,
+      "gamma": 0.4,
+      "early_stop_speedup": 2.0,
+      "training_tasks": [
+        "swish",
+        "column_max",
+        "channel_rmsnorm"
+      ],
+      "holdout_tasks": [
+        "average_pooling_2d",
+        "softmax",
+        "cumsum"
+      ],
+      "eval_tasks": [
+        "swish",
+        "column_max",
+        "channel_rmsnorm",
+        "average_pooling_2d",
+        "softmax",
+        "cumsum"
+      ],
+      "training_passes": 2,
+      "tasks_per_step": 3,
+      "rollout_batch_size": 4,
+      "max_teacher_examples": 2,
+      "reward_mode": "shaped",
+      "correctness_bonus": 0.3,
+      "bandwidth_weight": 0.1,
+      "reward_clip": 2.0,
+      "novelty_threshold": 0.9,
+      "use_bandwidth": true,
+      "fake_gain_ratio": 1.2,
+      "max_plausible_speedup": 10.0,
+      "numerical_rtol": 0.0001,
+      "numerical_atol": 0.0001,
+      "verification_seeds": [
+        101,
+        202,
+        303,
+        404
+      ],
+      "benchmark_warmup_iters": 10,
+      "benchmark_num_blocks": 7,
+      "benchmark_runs_per_block": 10,
+      "variance_threshold": 0.005,
+      "min_measurement_ms": 0.005,
+      "cross_gpu_validation": false,
+      "verification_device": null,
+      "cross_gpu_ratio_threshold": 3.0,
+      "cross_gpu_tolerance": 0.1,
+      "enable_sanitizer": false,
+      "sanitizer_timeout_sec": 120,
+      "use_verifier_worker": true,
+      "verifier_profile": "evaluation",
+      "verifier_workers": 4,
+      "verifier_startup_timeout_sec": 90,
+      "compile_timeout_sec": 120,
+      "verify_timeout_sec": 120,
+      "benchmark_timeout_sec": 180,
+      "torch_extensions_dir": "/home/pgoyal/it-cuda-been-faster/outputs_qwen25_7b/torch_extensions",
+      "max_worker_memory_gb": null,
+      "max_model_memory_per_gpu": null,
+      "max_model_memory_cpu": null,
+      "archive_path": "./outputs_qwen25_7b/contrastive_archive.jsonl",
+      "archive_capacity_per_task": 16,
+      "enable_cross_trajectory_anchors": true,
+      "min_speedup_margin_delta": 0.25,
+      "pairwise_margin_weight": 0.2,
+      "pairwise_beta": 0.1,
+      "contrastive_pairs_per_step": 4,
+      "telemetry_path": "./outputs_qwen25_7b/logs/trajectory_telemetry.jsonl",
+      "output_dir_arm_a": "./outputs_qwen25_7b/arm_a_contrastive",
+      "output_dir_arm_b": "./outputs_qwen25_7b/arm_b_reference_only",
+      "eval_output_dir": "./outputs_qwen25_7b/eval_results"
+    },
+    "environment": {
+      "timestamp": "2026-11-28T07:11:42.414332+00:00",
+      "git_commit": null,
+      "python": "",
+      "torch": "2.7.0",
+      "cuda_available": true,
+      "cuda_version": "12.8",
+      "gpu_count": 2,
+      "gpus": [
+        "NVIDIA GeForce RTX 3090",
+        "NVIDIA GeForce RTX 3090"
+      ]
+    }
+  }
+}

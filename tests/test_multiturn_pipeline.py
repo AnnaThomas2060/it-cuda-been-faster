@@ -637,15 +637,16 @@ class _FakeLM(torch.nn.Module):
         input_ids,
         attention_mask=None,
         use_cache=False,
+        logits_to_keep=None,
         num_logits_to_keep=None,
         **kwargs,
     ):
         hidden = self.embed(input_ids)
         logits = self.head(hidden)
-        if num_logits_to_keep is not None:
-            logits = logits[:, -num_logits_to_keep:, :]
+        keep = logits_to_keep if logits_to_keep is not None else num_logits_to_keep
+        if keep is not None and keep > 0:
+            logits = logits[:, -keep:, :]
         return type("Output", (), {"logits": logits})()
-
     def generate(self, input_ids, attention_mask=None, max_new_tokens=8, **kwargs):
         batch = input_ids.shape[0]
         generated = torch.full(
@@ -975,3 +976,100 @@ def test_repository_text_has_no_dash_or_emoji_violations() -> None:
                 offenders.append(f"{path.relative_to(REPO_ROOT)} contains an emoji")
                 break
     assert not offenders, "\n".join(offenders)
+
+
+def test_reward_engine_caches_training_only(tmp_path: Path) -> None:
+    from src.rewards.reward_engine import RewardEngine
+
+    class _CountingDispatcher:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def evaluate(self, request: KernelEvalRequest) -> KernelEvalResponse:
+            self.calls += 1
+            return _response(task_id=request.task_id)
+
+    code = "__global__ void k() {}\ntorch::Tensor run_cuda(torch::Tensor x) { return x; }"
+
+    cfg_train = _config(verifier_profile="training", telemetry_path=str(tmp_path / "t1.jsonl"))
+    disp_train = _CountingDispatcher()
+    engine_train = RewardEngine(cfg_train, disp_train)
+    engine_train.evaluate_code(code, "swish")
+    engine_train.evaluate_code(code, "swish")
+    assert disp_train.calls == 1
+
+    cfg_eval = _config(verifier_profile="evaluation", telemetry_path=str(tmp_path / "t2.jsonl"))
+    disp_eval = _CountingDispatcher()
+    engine_eval = RewardEngine(cfg_eval, disp_eval)
+    engine_eval.evaluate_code(code, "swish")
+    engine_eval.evaluate_code(code, "swish")
+    assert disp_eval.calls == 2
+
+
+def test_microbatched_dpo_backward_matches_exact_gradients(tmp_path: Path) -> None:
+    from src.pipeline.rollout_manager import RolloutManager
+    from src.rewards.reward_engine import RewardEngine
+    from src.trainers.multiturn_grpo import MultiTurnGRPOTrainer
+
+    class _PairTokenizer(_FakeTokenizer):
+        def __call__(self, texts, **kwargs):
+            if isinstance(texts, str):
+                return {"input_ids": [1 + (ord(ch) % 7) for ch in texts[:6]] or [1, 2]}
+            return super().__call__(texts, **kwargs)
+
+    torch.manual_seed(11)
+    model_a = _FakeLM(vocab_size=16)
+    model_b = _FakeLM(vocab_size=16)
+    model_b.load_state_dict(model_a.state_dict())
+    ref_model = _FakeLM(vocab_size=16)
+    ref_model.eval()
+
+    archive = ContrastiveArchive(str(tmp_path / "arch.jsonl"))
+    archive.add("swish", "winner_code_fast", 2.4, True, "ok")
+    archive.add("swish", "loser_code_slow", 0.5, False, "incorrect")
+    archive.add("column_max", "winner_col_fast", 1.8, True, "ok")
+    archive.add("column_max", "loser_col_bad", 0.0, False, "incorrect")
+
+    cfg = _config(
+        bf16=False,
+        fp16=False,
+        pairwise_margin_weight=0.25,
+        pairwise_beta=0.15,
+        contrastive_pairs_per_step=2,
+        telemetry_path=str(tmp_path / "tel.jsonl"),
+    )
+    tok = _PairTokenizer()
+    rm_a = RolloutManager(model_a, tok, RewardEngine(cfg, MockDispatcher()), cfg, archive=archive)
+    rm_b = RolloutManager(model_b, tok, RewardEngine(cfg, MockDispatcher()), cfg, archive=archive)
+
+    trainer_a = MultiTurnGRPOTrainer(
+        model=model_a,
+        tokenizer=tok,
+        rollout_manager=rm_a,
+        config=cfg,
+        output_dir=str(tmp_path / "ta"),
+        archive=archive,
+        reference_model=ref_model,
+        enable_contrastive=True,
+    )
+    trainer_b = MultiTurnGRPOTrainer(
+        model=model_b,
+        tokenizer=tok,
+        rollout_manager=rm_b,
+        config=cfg,
+        output_dir=str(tmp_path / "tb"),
+        archive=archive,
+        reference_model=ref_model,
+        enable_contrastive=True,
+    )
+
+    # Reference batched DPO backward
+    loss_a = cfg.pairwise_margin_weight * trainer_a._contrastive_loss()
+    loss_a.backward()
+
+    # Memory-efficient per-sequence DPO backward
+    loss_b = trainer_b._backward_contrastive_loss()
+
+    assert loss_b == pytest.approx(float(loss_a.item()), rel=1e-5, abs=1e-6)
+    for (name, pa), (_, pb) in zip(model_a.named_parameters(), model_b.named_parameters()):
+        assert torch.allclose(pa.grad, pb.grad, atol=1e-5, rtol=1e-4), f"grad mismatch on {name}"

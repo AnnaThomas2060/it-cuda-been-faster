@@ -179,8 +179,8 @@ class VerifierHarnessDispatcher:
             verifier_cfg = VerifierConfig.evaluation(**overrides)
         else:
             verifier_cfg = VerifierConfig.training(**overrides)
-        self.verifier = KernelVerifier(verifier_cfg)
-
+        workers = max(1, int(getattr(config, "verifier_workers", 1)))
+        self.verifier = KernelVerifier(verifier_cfg, parallel_compile=(workers > 1))
     @staticmethod
     def _resolve_verification_device(config: Any) -> Optional[int]:
         """Explicit second GPU for >3x confirmations, or None.

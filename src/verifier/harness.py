@@ -20,11 +20,12 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from engine.compiler import extract_code_block, run_static_checks
+from engine.compiler import extract_code_block, run_static_checks, sanitize_source
 from src.contracts import KernelEvalRequest, KernelEvalResponse
 from src.verifier.config import VerifierConfig
 from src.verifier.timing import ACCEPTED, VERIFICATION_REQUIRED, confirm_on_second_gpu
@@ -56,13 +57,14 @@ class KernelVerifier:
         work_root: Optional[str] = None,
         keep_jobs: bool = False,
         python: str = sys.executable,
+        parallel_compile: bool = False,
     ) -> None:
         self.config = config or VerifierConfig.training()
         self.work_root = Path(work_root) if work_root else None
         self.keep_jobs = keep_jobs
         self.python = python
-
-    # ------------------------------------------------------------------ public
+        self.parallel_compile = parallel_compile
+        self._gpu_lock = threading.Lock()
 
     def evaluate(self, request: KernelEvalRequest) -> KernelEvalResponse:
         if self.work_root:
@@ -82,7 +84,7 @@ class KernelVerifier:
         extra: Dict[str, Any] = {"job_dir": str(job_dir) if self.keep_jobs else None}
 
         # Cheap text checks in-process: no point starting a GPU worker for them.
-        ok, reason = run_static_checks(extract_code_block(request.code))
+        ok, reason = run_static_checks(sanitize_source(extract_code_block(request.code)))
         if not ok:
             return KernelEvalResponse(
                 task_id=request.task_id,
@@ -94,38 +96,49 @@ class KernelVerifier:
                 failure_stage="static_check",
             )
 
-        if cfg.memcheck:
-            result, info = self._launch(request, job_dir, "validate", request.device_id, timeout)
-            extra["memcheck_passed"] = info["sanitizer_passed"]
-            ran_kernel = result.get("stage") not in (None, "setup", "static_check", "compile")
-            if ran_kernel and not info["sanitizer_passed"] and not info["timed_out"]:
-                # Memory errors outrank wrong values: they explain them.
-                return self._response(request, result, info, extra, failure="memcheck")
-            if result.get("status") == "ok":
-                timing, info = self._launch(request, job_dir, "timing", request.device_id, timeout)
-                result = {**result, **timing, "correctness": result.get("correctness")}
-        else:
-            result, info = self._launch(request, job_dir, "full", request.device_id, timeout)
+        if self.parallel_compile:
+            # Compile without holding the GPU lock so multiple candidates compile
+            # concurrently on CPU while GPU correctness/timing stays strictly exclusive.
+            compiled, info = self._launch(request, job_dir, "compile", request.device_id, timeout)
+            if compiled.get("status") != "ok":
+                return self._response(request, compiled, info, extra)
 
-        timing = result.get("timing")
-        # A >3x speedup counts only if a *different* GPU reproduces it. Without
-        # one, it stays VERIFICATION_REQUIRED and earns no reward: re-timing on
-        # the same card would reproduce a timing artifact just as well.
-        if (
-            timing
-            and timing["status"] == VERIFICATION_REQUIRED
-            and cfg.verification_device_id is not None
-            and cfg.verification_device_id != request.device_id
-        ):
-            second, _ = self._launch(
-                request, job_dir, "timing", cfg.verification_device_id, timeout
-            )
-            if second.get("timing"):
-                result["timing"] = confirm_on_second_gpu(
-                    timing, second["timing"], cfg.cross_gpu_tolerance
+        with self._gpu_lock:
+            if cfg.memcheck:
+                result, info = self._launch(
+                    request, job_dir, "validate", request.device_id, timeout
                 )
-        return self._response(request, result, info, extra)
+                extra["memcheck_passed"] = info["sanitizer_passed"]
+                ran_kernel = result.get("stage") not in (None, "setup", "static_check", "compile")
+                if ran_kernel and not info["sanitizer_passed"] and not info["timed_out"]:
+                    # Memory errors outrank wrong values: they explain them.
+                    return self._response(request, result, info, extra, failure="memcheck")
+                if result.get("status") == "ok":
+                    timing, info = self._launch(
+                        request, job_dir, "timing", request.device_id, timeout
+                    )
+                    result = {**result, **timing, "correctness": result.get("correctness")}
+            else:
+                result, info = self._launch(request, job_dir, "full", request.device_id, timeout)
 
+            timing = result.get("timing")
+            # A >3x speedup counts only if a *different* GPU reproduces it. Without
+            # one, it stays VERIFICATION_REQUIRED and earns no reward: re-timing on
+            # the same card would reproduce a timing artifact just as well.
+            if (
+                timing
+                and timing["status"] == VERIFICATION_REQUIRED
+                and cfg.verification_device_id is not None
+                and cfg.verification_device_id != request.device_id
+            ):
+                second, _ = self._launch(
+                    request, job_dir, "timing", cfg.verification_device_id, timeout
+                )
+                if second.get("timing"):
+                    result["timing"] = confirm_on_second_gpu(
+                        timing, second["timing"], cfg.cross_gpu_tolerance
+                    )
+        return self._response(request, result, info, extra)
     def _launch(
         self, request: KernelEvalRequest, job_dir: Path, mode: str, device_id: int, timeout: float
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:

@@ -6,11 +6,11 @@ training process. It sees exactly one GPU (`cuda:0`) and writes
 killed, the harness still knows which stage it reached.
 
 Modes:
+  compile   compile only (CPU-bound; safe to run in parallel across candidates)
   full      correctness, then timing (training profile)
   validate  correctness only; run under compute-sanitizer by the harness
   timing    timing only, for an already-validated candidate
 """
-
 import hashlib
 import json
 import sys
@@ -105,10 +105,14 @@ def run(job_dir: Path) -> Dict[str, Any]:
     _limit_resources(int(config.timeout_seconds))
 
     from data.tasks import get_task
-    from engine.compiler import compile_kernel, extract_code_block, run_static_checks
-
+    from engine.compiler import (
+        compile_kernel,
+        extract_code_block,
+        run_static_checks,
+        sanitize_source,
+    )
     task = get_task(job["task_id"])
-    code = extract_code_block(job["code"])
+    code = sanitize_source(extract_code_block(job["code"]))
     result["source_sha256"] = hashlib.sha256(code.encode()).hexdigest()
 
     result["stage"] = "static_check"
@@ -122,9 +126,12 @@ def run(job_dir: Path) -> Dict[str, Any]:
     _write(out_path, result)
     import torch
 
-    if torch.cuda.device_count() != 1:
-        raise RuntimeError(f"worker expects one visible GPU, found {torch.cuda.device_count()}")
-    torch.cuda.set_device(0)
+    if mode != "compile":
+        if torch.cuda.device_count() != 1:
+            raise RuntimeError(
+                f"worker expects one visible GPU, found {torch.cuda.device_count()}"
+            )
+        torch.cuda.set_device(0)
     build_dir = job_dir / "build"
     build_dir.mkdir(exist_ok=True)  # load_inline does not create it
     module, compile_log = compile_kernel(
@@ -135,6 +142,10 @@ def run(job_dir: Path) -> Dict[str, Any]:
     result["compiler_output"] = compile_log
     if module is None:
         result.update(status="failed", message=compile_log)
+        _write(out_path, result)
+        return result
+    if mode == "compile":
+        result.update(stage="compiled", status="ok")
         _write(out_path, result)
         return result
     candidate = module.run_cuda

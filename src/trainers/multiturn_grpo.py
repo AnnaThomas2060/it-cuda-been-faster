@@ -92,7 +92,15 @@ class MultiTurnGRPOTrainer:
         trainable = [parameter for parameter in self.model.parameters() if parameter.requires_grad]
         if not trainable:
             raise ValueError("No trainable parameters found. Check the LoRA adapter configuration.")
-        self.optimizer = torch.optim.AdamW(
+        optimizer_cls = torch.optim.AdamW
+        if self.device.type == "cuda" and getattr(config, "load_in_4bit", False):
+            try:
+                import bitsandbytes as bnb
+
+                optimizer_cls = bnb.optim.PagedAdamW8bit
+            except ImportError:
+                optimizer_cls = torch.optim.AdamW
+        self.optimizer = optimizer_cls(
             trainable,
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
@@ -186,12 +194,16 @@ class MultiTurnGRPOTrainer:
         attention_mask: torch.Tensor,
         keep_last: int,
     ) -> torch.Tensor:
+        # transformers >= 4.50 names this `logits_to_keep`. The old
+        # `num_logits_to_keep` is swallowed by **kwargs and silently ignored,
+        # which materializes full-vocabulary logits for every token: ~5 GB
+        # for a 4k-token pair on Qwen3, enough to OOM a 24 GB card.
         try:
             outputs = model(
                 input_ids=input_ids,
                 attention_mask=attention_mask,
                 use_cache=False,
-                num_logits_to_keep=max(1, keep_last),
+                logits_to_keep=max(1, keep_last),
             )
         except TypeError:
             outputs = model(
@@ -262,6 +274,23 @@ class MultiTurnGRPOTrainer:
         )
         ids = self.tokenizer(prompt_text, add_special_tokens=False)["input_ids"]
         return list(ids[-self.config.max_prompt_length:])
+
+    def _encode_single(
+        self, task_id: str, entry: ArchiveEntry
+    ) -> Optional[Dict[str, Any]]:
+        prompt_ids = self._prompt_ids_for(task_id, entry)
+        completion_ids = self.tokenizer(
+            self._code_completion(entry),
+            add_special_tokens=False,
+            truncation=True,
+            max_length=self.config.max_completion_length,
+        )["input_ids"]
+        if not prompt_ids or not completion_ids:
+            return None
+        padded = self._pad_sequences([prompt_ids + list(completion_ids)])
+        padded["prompt_lengths"] = [len(prompt_ids)]
+        padded["completion_lengths"] = [len(completion_ids)]
+        return padded
 
     def _encode_pair(
         self, task_id: str, winner: ArchiveEntry, loser: ArchiveEntry
@@ -375,6 +404,66 @@ class MultiTurnGRPOTrainer:
             return None
         return torch.stack(losses).mean()
 
+    def _backward_contrastive_loss(self) -> Optional[float]:
+        """Exact DPO gradient via per-sequence (batch=1) forward + per-pair backward.
+
+        Materializes at most one sequence's autograd graph at a time instead of
+        2 * contrastive_pairs_per_step graphs simultaneously, cutting peak VRAM
+        by ~6x while producing mathematically identical gradients.
+        """
+        if self.reference_model is None and not hasattr(self.model, "disable_adapter"):
+            if not self._contrastive_warned:
+                print("Contrastive loss disabled: no reference policy or PEFT adapter.")
+                self._contrastive_warned = True
+            return None
+        raw_pairs = self.archive.all_pairs(
+            max_pairs=self.config.contrastive_pairs_per_step,
+            seed=self.global_step,
+        )
+        encoded = []
+        for task_id, winner, loser in raw_pairs:
+            w_batch = self._encode_single(task_id, winner)
+            l_batch = self._encode_single(task_id, loser)
+            if w_batch is not None and l_batch is not None:
+                encoded.append((w_batch, l_batch))
+        if not encoded:
+            return None
+
+        scale = self.config.pairwise_margin_weight / float(len(encoded))
+        total_weighted_loss = 0.0
+        beta = float(self.config.pairwise_beta)
+        for w_batch, l_batch in encoded:
+            ref_w = self._forward_sequence_logprob(w_batch, use_reference=True)[0].detach()
+            ref_l = self._forward_sequence_logprob(l_batch, use_reference=True)[0].detach()
+
+            # First pass without grad to compute exact DPO scalar weight dL/d(margin).
+            with torch.no_grad():
+                pol_w_val = self._forward_sequence_logprob(w_batch, use_reference=False)[0]
+                pol_l_val = self._forward_sequence_logprob(l_batch, use_reference=False)[0]
+                margin_logits = beta * ((pol_w_val - pol_l_val) - (ref_w - ref_l))
+                pair_loss = float((-torch.nn.functional.logsigmoid(margin_logits)).item())
+                # d(-log(sigmoid(beta * m)))/dm = -beta * sigmoid(-beta * m)
+                coeff = float((beta * torch.sigmoid(-margin_logits)).item())
+            total_weighted_loss += scale * pair_loss
+
+            # Backward winner and loser one sequence at a time (peak graph = 1 seq).
+            w_obj = -scale * coeff * self._forward_sequence_logprob(w_batch, use_reference=False)[0]
+            if self.scaler.is_enabled():
+                self.scaler.scale(w_obj).backward()
+            else:
+                w_obj.backward()
+            del w_obj
+
+            l_obj = scale * coeff * self._forward_sequence_logprob(l_batch, use_reference=False)[0]
+            if self.scaler.is_enabled():
+                self.scaler.scale(l_obj).backward()
+            else:
+                l_obj.backward()
+            del l_obj, w_batch, l_batch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        return total_weighted_loss
+
     def _has_active_contrastive_pairs(self) -> bool:
         if not (
             self.enable_contrastive
@@ -432,6 +521,7 @@ class MultiTurnGRPOTrainer:
                     self.scaler.scale(scaled_loss).backward()
                 else:
                     scaled_loss.backward()
+                del batch, loss, scaled_loss
                 accumulated += 1
 
             should_step = accumulated > 0 and accumulated % accumulation == 0
@@ -448,20 +538,16 @@ class MultiTurnGRPOTrainer:
         # Apply the archive contrastive DPO loss once per rollout step, not per micro-batch.
         dpo_value = 0.0
         if has_contrastive:
-            dpo = self._contrastive_loss()
-            if dpo is not None:
-                weighted_dpo = self.config.pairwise_margin_weight * dpo
-                dpo_value = float(weighted_dpo.detach().item())
-                if self.scaler.is_enabled():
-                    self.scaler.scale(weighted_dpo).backward()
-                else:
-                    weighted_dpo.backward()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            dpo_res = self._backward_contrastive_loss()
+            if dpo_res is not None:
+                dpo_value = dpo_res
                 accumulated += 1
 
         if accumulated > 0:
             self._step_optimizer()
             optimizer_steps += 1
-
         avg_grpo = total_grpo_loss / max(1, loss_count)
         self._last_grpo_loss = avg_grpo
         self._last_dpo_loss = dpo_value
@@ -604,7 +690,8 @@ class MultiTurnGRPOTrainer:
                 self.save_checkpoint(self.global_step)
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
-        self.save_checkpoint(self.global_step)
+        if self.config.save_steps <= 0 or self.global_step % self.config.save_steps != 0:
+            self.save_checkpoint(self.global_step)
         return metrics_history
 
 

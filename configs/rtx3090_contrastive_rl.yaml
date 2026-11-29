@@ -22,10 +22,10 @@ group_size: 4
 num_generations: 4
 per_device_train_batch_size: 1
 gradient_accumulation_steps: 4
-max_steps: 24
+max_steps: 12  # deadline: ~68 min/step on a 3090; 24 steps per arm did not fit
 training_passes: 2
 tasks_per_step: 3
-rollout_batch_size: 4  # throughput only; 1 measured ~3.5 min/completion on a 3090
+rollout_batch_size: 1  # throughput only; 4 OOMs with long scored-context prompts and gave no speedup
 max_prompt_length: 3072
 max_completion_length: 1024
 max_teacher_examples: 2

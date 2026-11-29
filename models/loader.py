@@ -104,8 +104,19 @@ def load_model_and_tokenizer(
         model = prepare_model_for_kbit_training(
             model,
             use_gradient_checkpointing=cfg.gradient_checkpointing,
+            gradient_checkpointing_kwargs={"use_reentrant": False},
         )
-
+        # prepare_model_for_kbit_training casts all non-4bit parameters to fp32,
+        # which doubles frozen vocab tables (embed_tokens + lm_head = +3.1 GB on
+        # Qwen2.5-14B). Keep small norms in fp32 and cast large frozen weights
+        # back to compute_dtype (bf16/fp16).
+        for param in model.parameters():
+            if (
+                param.dtype == torch.float32
+                and not param.requires_grad
+                and param.numel() > 1_000_000
+            ):
+                param.data = param.data.to(compute_dtype)
     if sft_adapter_path:
         model = PeftModel.from_pretrained(
             model,

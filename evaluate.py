@@ -74,9 +74,12 @@ def _single_turn_attempt(
         "pad_token_id": tokenizer.pad_token_id,
         "eos_token_id": tokenizer.eos_token_id,
         "use_cache": True,
+        "repetition_penalty": config.repetition_penalty,
     }
     if do_sample:
         generation_kwargs["temperature"] = temperature or config.temperature
+        generation_kwargs["top_p"] = config.top_p
+        generation_kwargs["top_k"] = config.top_k
     start_time = time.perf_counter()
     with torch.no_grad():
         output_ids = model.generate(**generation_kwargs)

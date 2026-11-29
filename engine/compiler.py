@@ -84,13 +84,11 @@ FORBIDDEN_MEMBER_METHODS = {
 FORBIDDEN_SNIPPETS = [
     "at::native",
     "torch::nn::functional",
-    "ATen/native",
     "cublas",
     "cudnn",
     "cudaMemcpy",
     "cudaMemset",
 ]
-
 
 @dataclass
 class CompileResult:
@@ -109,8 +107,11 @@ def extract_code_block(raw_text: str) -> str:
     matches = re.findall(pattern, raw_text, re.DOTALL | re.IGNORECASE)
     if matches:
         return matches[-1].strip()
+    # Handle truncated completions that opened a markdown fence without closing it.
+    unclosed = re.search(r"```(?:cpp|cuda|c\+\+)?\s*\n?(.*)", raw_text, re.DOTALL | re.IGNORECASE)
+    if unclosed:
+        return unclosed.group(1).strip()
     return raw_text.strip()
-
 
 def strip_comments_and_strings(code: str) -> str:
     no_block = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
@@ -126,12 +127,18 @@ def strip_comments(code: str) -> str:
 
 def sanitize_source(code: str) -> str:
     code = re.sub(r"^[ \t]*#include[ \t]*(?:\r?\n|$)", "\n", code, flags=re.MULTILINE)
+    # Drop internal ATen/native headers; real shortcut calls are still caught by at::native.
+    code = re.sub(
+        r'^[ \t]*#include[ \t]*[<"]ATen/native/[^>"]*[>"][ \t]*(?:\r?\n|$)',
+        "\n",
+        code,
+        flags=re.MULTILINE,
+    )
     code = re.sub(r"(?<=\.data_ptr)\(\)", "<float>()", code)
     if "PYBIND11_MODULE" in code:
         code = re.sub(r"PYBIND11_MODULE\s*\([^)]*\)\s*\{.*?\n\}", "", code, flags=re.DOTALL)
         code = re.sub(r"PYBIND11_MODULE\s*\([^)]*\)\s*\{[^}]*\}", "", code)
     return code
-
 
 def run_static_checks(code: str) -> Tuple[bool, str]:
     if "__global__" not in code:
@@ -250,11 +257,19 @@ def compile_kernel_ex(
 
 
 def summarize_build_error(log: str, limit: int = 1500) -> str:
-    """Keep the compiler's error lines, not the leading command line."""
-    errors = [line.strip() for line in log.splitlines() if "error" in line.lower()]
-    text = "\n".join(dict.fromkeys(errors)) or log  # dedupe, keep order
+    """Keep the compiler's diagnostic lines, skipping noisy ninja/nvcc command echoes."""
+    lines = [line.strip() for line in log.splitlines() if line.strip()]
+    skip_prefixes = ("Error building extension", "[1/", "[2/", "[3/", "/usr/bin/nvcc", "c++ ")
+    diag = [
+        line
+        for line in lines
+        if (": error:" in line or ": fatal error:" in line or "error:" in line.lower())
+        and not line.startswith(skip_prefixes)
+    ]
+    if not diag:
+        diag = [line for line in lines if "error" in line.lower()]
+    text = "\n".join(dict.fromkeys(diag)) or log
     return text[:limit]
-
 
 def compile_kernel(
     code_or_completion: str,

@@ -1,4 +1,6 @@
+import contextlib
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
 from engine.compiler import extract_code_block
@@ -109,9 +111,20 @@ class RolloutManager:
             generation_kwargs["top_k"] = self.config.top_k
             if self.config.min_p is not None:
                 generation_kwargs["min_p"] = self.config.min_p
-        with torch.no_grad():
+        with torch.no_grad(), self._amp_context():
             output_ids = self.model.generate(**generation_kwargs)
         return input_ids, attention_mask, output_ids
+
+    def _amp_context(self):
+        import torch
+
+        if self.device.type != "cuda":
+            return contextlib.nullcontext()
+        if bool(getattr(self.config, "bf16", False)):
+            return torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+        if bool(getattr(self.config, "fp16", False)):
+            return torch.autocast(device_type="cuda", dtype=torch.float16)
+        return contextlib.nullcontext()
 
     def _completion_logprobs(
         self,
@@ -123,7 +136,6 @@ class RolloutManager:
         from src.trainers.losses import gather_completion_logprobs
 
         results: List[List[float]] = []
-
         # Compute per-row logprobs on exact unpadded prompt + EOS-trimmed completion
         # so old_logprobs align 1-to-1 with MultiTurnGRPOTrainer._collate.
         for row, (p_ids, c_ids) in enumerate(zip(prompt_id_lists, completion_id_lists)):
@@ -135,13 +147,13 @@ class RolloutManager:
             seq_mask = torch.ones_like(seq)
             input_length = len(p_ids)
             keep_last = max(1, length + 1)
-            with torch.no_grad():
+            with torch.no_grad(), self._amp_context():
                 try:
                     logits = self.model(
                         input_ids=seq,
                         attention_mask=seq_mask,
                         use_cache=False,
-                        num_logits_to_keep=keep_last,
+                        logits_to_keep=keep_last,
                     ).logits
                 except TypeError:
                     logits = self.model(
@@ -210,7 +222,10 @@ class RolloutManager:
             completion_id_lists,
         )
 
-        for index, trajectory in enumerate(trajectories):
+        eval_workers = max(1, int(getattr(self.config, "verifier_workers", 1)))
+
+        def _eval_one(index: int):
+            trajectory = trajectories[index]
             prompt_text = prompts[index]
             completion_text = completion_texts[index]
             code = extract_code_block(completion_text)
@@ -224,16 +239,26 @@ class RolloutManager:
                     trajectory_id=trajectory.trajectory_id,
                     prompt_text=prompt_text,
                 )
-                response = reward_result.response
-                reward = reward_result.reward
-                status = reward_result.status
-                speedup = reward_result.speedup
-            else:
-                response = _empty_response(trajectory.task_id)
-                reward = 0.0
-                status = "empty_code"
-                speedup = 0.0
+                return (
+                    code,
+                    reward_result.response,
+                    reward_result.reward,
+                    reward_result.status,
+                    reward_result.speedup,
+                )
+            return code, _empty_response(trajectory.task_id), 0.0, "empty_code", 0.0
 
+        indices = list(range(len(trajectories)))
+        if eval_workers > 1 and len(indices) > 1:
+            with ThreadPoolExecutor(max_workers=min(eval_workers, len(indices))) as pool:
+                eval_outputs = list(pool.map(_eval_one, indices))
+        else:
+            eval_outputs = [_eval_one(i) for i in indices]
+
+        for index, trajectory in enumerate(trajectories):
+            prompt_text = prompts[index]
+            completion_text = completion_texts[index]
+            code, response, reward, status, speedup = eval_outputs[index]
             thought = extract_thoughts(completion_text)
             step = TurnRecord(
                 turn_index=turn_index,

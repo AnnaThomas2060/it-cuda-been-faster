@@ -37,3 +37,30 @@ def test_host_setup_helpers_are_allowed(host):
 def test_compute_shortcuts_are_still_blocked(host):
     ok, _ = run_static_checks(KERNEL.format(host=host))
     assert not ok
+
+
+def test_unclosed_fence_and_aten_native_include_sanitization():
+    from engine.compiler import extract_code_block, sanitize_source, summarize_build_error
+
+    raw = (
+        "```cpp\n#include <torch/extension.h>\n#include <ATen/native/cuda/Loops.cuh>\n"
+        + KERNEL.format(host="auto y = torch::empty_like(x);")
+    )
+    cleaned = sanitize_source(extract_code_block(raw))
+    assert not cleaned.startswith("```")
+    assert "ATen/native" not in cleaned
+    ok, reason = run_static_checks(cleaned)
+    assert ok, reason
+
+    # Actual at::native compute shortcut is still rejected after sanitization.
+    shortcut = sanitize_source(KERNEL.format(host="auto y = at::native::silu(x);"))
+    assert not run_static_checks(shortcut)[0]
+
+    # Compiler error summary skips nvcc command line echo and keeps the real error.
+    log = (
+        "Error building extension 'cand_abc': [1/3] /usr/bin/nvcc -DERROR_FLAG -c cuda.cu\n"
+        "/tmp/x/cuda.cu(42): error: identifier \"foo\" is undefined\n"
+    )
+    summary = summarize_build_error(log)
+    assert 'identifier "foo" is undefined' in summary
+    assert "/usr/bin/nvcc" not in summary

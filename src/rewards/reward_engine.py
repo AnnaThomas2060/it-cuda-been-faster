@@ -1,7 +1,8 @@
 import math
+import threading
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from engine.utils import JsonlWriter, now_iso, sha256_text
 from src.contracts import KernelEvalRequest, KernelEvalResponse, TelemetryRecord
@@ -46,7 +47,6 @@ def compute_shaped_reward(
     reward = correctness_bonus + speedup_gain + bandwidth_weight * bandwidth_delta
     return max(0.0, min(reward, reward_clip))
 
-
 def assign_discounted_returns(rewards: List[float], gamma: float) -> List[float]:
     returns = [0.0] * len(rewards)
     running = 0.0
@@ -88,6 +88,9 @@ class RewardEngine:
         self.dispatcher = dispatcher
         self.archive = archive
         self.telemetry = JsonlWriter(telemetry_path or config.telemetry_path)
+        self._archive_lock = threading.Lock()
+        self._eval_cache: Dict[Tuple[str, str, bool], KernelEvalResponse] = {}
+        self._cache_lock = threading.Lock()
 
     def evaluate_code(
         self,
@@ -108,20 +111,33 @@ class RewardEngine:
             )
             return result
 
-        request = KernelEvalRequest(
-            task_id=task_id,
-            code=code,
-            turn_index=turn_index,
-            timeout_seconds=float(
-                self.config.compile_timeout_sec
-                + self.config.verify_timeout_sec
-                + self.config.benchmark_timeout_sec
-            ),
-            device_id=_device_index(self.config.verifier_device),
-            run_sanitizer=run_sanitizer or self.config.enable_sanitizer,
-            metadata={"prompt_mode": prompt_mode},
-        )
-        response = self.dispatcher.evaluate(request)
+        san_flag = bool(run_sanitizer or self.config.enable_sanitizer)
+        cache_key = (task_id, sha256_text(code), san_flag)
+        use_cache = getattr(self.config, "verifier_profile", "training") != "evaluation"
+        response = None
+        if use_cache:
+            with self._cache_lock:
+                cached = self._eval_cache.get(cache_key)
+                if cached is not None:
+                    response = cached
+        if response is None:
+            request = KernelEvalRequest(
+                task_id=task_id,
+                code=code,
+                turn_index=turn_index,
+                timeout_seconds=float(
+                    self.config.compile_timeout_sec
+                    + self.config.verify_timeout_sec
+                    + self.config.benchmark_timeout_sec
+                ),
+                device_id=_device_index(self.config.verifier_device),
+                run_sanitizer=san_flag,
+                metadata={"prompt_mode": prompt_mode},
+            )
+            response = self.dispatcher.evaluate(request)
+            if use_cache and response.status not in {"timeout", "runtime_error", "worker_error"}:
+                with self._cache_lock:
+                    self._eval_cache[cache_key] = response
         reward = compute_shaped_reward(
             response,
             reward_mode=self.config.reward_mode,
@@ -136,23 +152,24 @@ class RewardEngine:
             status = "compile_error"
 
         if self.archive is not None and code.strip():
-            self.archive.add(
-                task_id=task_id,
-                code=code,
-                speedup=float(response.speedup or 0.0),
-                correct=bool(response.correct and response.stable),
-                status=status,
-                prompt_mode=prompt_mode,
-                turn_index=turn_index,
-                metadata={
-                    "variance": response.variance,
-                    "bandwidth_delta": response.bandwidth_delta,
-                    "raw_completion": (raw_completion or "")[:12000],
-                    # The exact prompt this completion was sampled from, so
-                    # the DPO term scores it in the same context.
-                    "prompt_text": prompt_text or "",
-                },
-            )
+            with self._archive_lock:
+                self.archive.add(
+                    task_id=task_id,
+                    code=code,
+                    speedup=float(response.speedup or 0.0),
+                    correct=bool(response.correct and response.stable),
+                    status=status,
+                    prompt_mode=prompt_mode,
+                    turn_index=turn_index,
+                    metadata={
+                        "variance": response.variance,
+                        "bandwidth_delta": response.bandwidth_delta,
+                        "raw_completion": (raw_completion or "")[:12000],
+                        # The exact prompt this completion was sampled from, so
+                        # the DPO term scores it in the same context.
+                        "prompt_text": prompt_text or "",
+                    },
+                )
 
         result = RewardResult(
             task_id=task_id,

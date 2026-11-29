@@ -193,6 +193,34 @@ def _profile_settings(profile: str, output_root: Path) -> Dict[str, Any]:
             "extra_flags": ["--use_tiny_model"],
             "eval_mode": "single_turn",
         }
+    if profile == "qwen25_7b":
+        return {
+            "sft_cfg": "configs/qwen25_7b_sft.yaml",
+            "rest_cfg": "configs/rest.yaml",
+            "arm_b_cfg": "configs/qwen25_7b_arm_b.yaml",
+            "arm_a_cfg": "configs/qwen25_7b_arm_a.yaml",
+            "device": "cuda:0",
+            "verifier_device": "cuda:1",
+            "dispatcher": "auto",
+            "gpu_name": "RTX 3090",
+            "allow_cpu_preflight": False,
+            "extra_flags": [],
+            "eval_mode": "multi_turn",
+        }
+    if profile == "qwen25_14b":
+        return {
+            "sft_cfg": "configs/qwen25_14b_sft.yaml",
+            "rest_cfg": "configs/rest.yaml",
+            "arm_b_cfg": "configs/qwen25_14b_arm_b.yaml",
+            "arm_a_cfg": "configs/qwen25_14b_arm_a.yaml",
+            "device": "cuda:0",
+            "verifier_device": "cuda:1",
+            "dispatcher": "auto",
+            "gpu_name": "RTX 3090",
+            "allow_cpu_preflight": False,
+            "extra_flags": [],
+            "eval_mode": "multi_turn",
+        }
     if profile == "rtx3090":
         return {
             "sft_cfg": "configs/sft_lora.yaml",
@@ -422,7 +450,7 @@ def main() -> int:
     parser.add_argument(
         "--profile",
         default="rtx3090",
-        choices=["local_4050", "rtx3090", "a100"],
+        choices=["local_4050", "rtx3090", "a100", "qwen25_7b", "qwen25_14b"],
         help="Hardware and model preset.",
     )
     parser.add_argument("--start_stage", default="preflight", choices=STAGES)
@@ -443,7 +471,12 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    default_root = "./outputs/local_4050" if args.profile == "local_4050" else "./outputs"
+    default_roots = {
+        "local_4050": "./outputs/local_4050",
+        "qwen25_7b": "./outputs_qwen25_7b",
+        "qwen25_14b": "./outputs_qwen25_14b",
+    }
+    default_root = default_roots.get(args.profile, "./outputs")
     output_root = Path(args.output_root or default_root)
     output_root.mkdir(parents=True, exist_ok=True)
     settings = _profile_settings(args.profile, output_root)
@@ -470,10 +503,9 @@ def main() -> int:
     eval_dir.mkdir(parents=True, exist_ok=True)
     telemetry_path = (
         output_root / "logs" / "trajectory_telemetry.jsonl"
-        if args.profile == "local_4050"
+        if args.profile in {"local_4050", "qwen25_7b", "qwen25_14b"}
         else Path("logs/trajectory_telemetry.jsonl")
     )
-
     timings: Dict[str, float] = {}
 
     if "preflight" in active:

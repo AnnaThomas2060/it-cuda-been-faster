@@ -1,0 +1,44 @@
+{
+  "split": "holdout",
+  "num_tasks": 3,
+  "arm_a_median_speedup": 0.0,
+  "arm_b_median_speedup": 0.0,
+  "median_difference": 0.0,
+  "median_difference_ci": [
+    0.0,
+    0.01
+  ],
+  "mean_difference": 0.0033,
+  "wins_a": 1,
+  "ties": 2,
+  "wins_b": 0,
+  "arm_a_correctness_rate": 0.3333,
+  "arm_b_correctness_rate": 0.0,
+  "correctness_difference": 0.3333,
+  "per_task": [
+    {
+      "task_id": "average_pooling_2d",
+      "arm_a_speedup": 0.0,
+      "arm_b_speedup": 0.0,
+      "difference": 0.0,
+      "arm_a_correct": false,
+      "arm_b_correct": false
+    },
+    {
+      "task_id": "cumsum",
+      "arm_a_speedup": 0.0,
+      "arm_b_speedup": 0.0,
+      "difference": 0.0,
+      "arm_a_correct": false,
+      "arm_b_correct": false
+    },
+    {
+      "task_id": "softmax",
+      "arm_a_speedup": 0.01,
+      "arm_b_speedup": 0.0,
+      "difference": 0.01,
+      "arm_a_correct": true,
+      "arm_b_correct": false
+    }
+  ]
+}

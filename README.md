@@ -35,6 +35,24 @@ python run_pipeline.py --profile rtx3090
 
 Available profiles: `local_4050`, `rtx3090`, and `a100`.
 
+## Reproduce the Reported Results (Trained Models)
+
+One script sets up the environment, downloads the trained LoRA adapters,
+runs inference through the strict verifier, and checks the regenerated
+results against the published ones:
+
+```bash
+bash scripts/reproduce.sh --quick        # 1 GPU, ~1 h: 14B Arm B + base model
+bash scripts/reproduce.sh                # 2 GPUs, ~6-8 h: full 14B evaluation + pipeline_report.md
+bash scripts/reproduce.sh --model both   # 7B and 14B
+```
+
+The adapters (with training metrics and the published evaluation files) are
+downloaded from Google Drive; the links are set at the top of
+`scripts/reproduce.sh` (or via `DRIVE_URL_7B` / `DRIVE_URL_14B`).
+Compile and correctness outcomes reproduce exactly on the same GPU type
+(greedy decoding, fixed seeds); measured speedups are compared within 15%.
+
 ## Pipeline Overview
 
 ```text

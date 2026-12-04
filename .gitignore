@@ -45,3 +45,5 @@ data/cuda_rl_corpus_500/tasks/
 .DS_Store
 *.swp
 .venv*/
+artifacts/
+outputs_qwen25_*/

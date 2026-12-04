@@ -21,8 +21,9 @@ set -euo pipefail
 
 # Google Drive share links for the trained artifacts (adapters, training
 # metrics and the published evaluation results). Override with env vars.
-DRIVE_URL_7B="${DRIVE_URL_7B:-REPLACE_WITH_GOOGLE_DRIVE_LINK_7B}"
-DRIVE_URL_14B="${DRIVE_URL_14B:-REPLACE_WITH_GOOGLE_DRIVE_LINK_14B}"
+# Folder: https://drive.google.com/drive/folders/1gm35mzj4QWhB2szpD04sB2LjZdWoyCzj
+DRIVE_URL_7B="${DRIVE_URL_7B:-https://drive.google.com/uc?id=1oErbzruUc1KnPxM6TNxqjkS0nWAtADeE}"
+DRIVE_URL_14B="${DRIVE_URL_14B:-https://drive.google.com/uc?id=1mONw6wTkBAzoq6-7OMWfj4H51XOILwNh}"
 SHA256_7B="771ef7079818e5074d292c333ef01b86a75359fd0c3d038b4622cf637ace1277"
 SHA256_14B="fd75643a84916ca8f31e7beff54745b193ba0291da3ff8d5933126fd405d80ec"
 
@@ -78,7 +79,7 @@ fetch() {  # fetch <7b|14b>: download, verify and unpack one artifact archive
   mkdir -p artifacts
   if [[ ! -f "$tar" ]]; then
     [[ "$url" == REPLACE_* ]] && { echo "Set DRIVE_URL_${m^^} (Google Drive link)" >&2; exit 1; }
-    gdown --fuzzy "$url" -O "$tar"
+    gdown "$url" -O "$tar"   # uc?id= URLs work across gdown versions
   fi
   if [[ "$sha" != REPLACE_* ]]; then
     echo "$sha  $tar" | sha256sum -c - || { echo "checksum mismatch for $tar" >&2; exit 1; }

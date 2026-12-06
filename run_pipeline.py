@@ -449,7 +449,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run the full CUDA RL pipeline end-to-end.")
     parser.add_argument(
         "--profile",
-        default="rtx3090",
+        default="qwen25_14b",
         choices=["local_4050", "rtx3090", "a100", "qwen25_7b", "qwen25_14b"],
         help="Hardware and model preset.",
     )

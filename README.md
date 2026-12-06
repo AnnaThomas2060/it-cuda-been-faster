@@ -41,7 +41,7 @@ Available profiles:
 - `a100`: the Qwen3-Coder-30B-A3B configuration for an A100-80GB.
 - `local_4050`: a tiny-model smoke test for a single laptop GPU.
 
-If `--profile` is omitted, `run_pipeline.py` defaults to `rtx3090`, so pass the profile explicitly.
+If `--profile` is omitted, `run_pipeline.py` uses `qwen25_14b`.
 
 ## Reproduce the Reported Results (Trained Models)
 

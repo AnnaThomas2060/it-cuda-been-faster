@@ -2,6 +2,8 @@
 
 Owner: Mohamed Ziyadh Mohamed
 
+Status: these kernels are written but have not yet been compiled, verified or benchmarked. They are future work and are not used in any reported result.
+
 ## Overview
 Hand-written CUDA reference kernels, one for each task registered in `data/tasks.py`.
 Each file in `kernels/` exposes `torch::Tensor run_cuda(torch::Tensor x)`, the same

@@ -13,7 +13,7 @@ Most inference code for large language models uses significantly less compute th
 | Team Member | Module Path | Primary Responsibilities |
 | :--- | :--- | :--- |
 | Anna Thomas | `engine/`, `rewards/`, `models/`, `configs/`, `src/pipeline/`, `src/rewards/`, `src/trainers/`, `train_grpo.py`, `evaluate.py` | RL orchestration, multi-turn rollouts, reward design, anti-hacking guards, Dr. GRPO and contrastive training, evaluation, and cluster tooling. |
-| Mohamed Ziyadh Mohamed | `src/baselines/`, `src/analytics/` | Hand-written CUDA reference baselines, telemetry analysis, roofline utilization, and fake-gain auditing. |
+| Mohamed Ziyadh Mohamed | `src/baselines/`, `src/analytics/` | Hand-written CUDA reference baselines (not yet benchmarked), telemetry analysis, roofline utilization, and fake-gain auditing. |
 | Pramod Goyal | `src/verifier/` | Sandboxed GPU compilation, correctness verification, and CUDA Events profiling. |
 
 ## Experimental Arms
@@ -30,10 +30,18 @@ Both arms start from the same SFT warm-up checkpoint, use the same base weights,
 Run the full pipeline (preflight, teacher verification, hardware baselines, SFT warm-up, optional ReST, Arm A and Arm B GRPO, strict evaluation, paired arm comparison, and Roofline analytics) with:
 
 ```bash
-python run_pipeline.py --profile rtx3090
+python run_pipeline.py --profile qwen25_14b
 ```
 
-Available profiles: `local_4050`, `rtx3090`, and `a100`.
+Available profiles:
+
+- `qwen25_14b`: Qwen2.5-Coder-14B-Instruct on two RTX 3090 GPUs (training on `cuda:0`, verifier on `cuda:1`). Reproduces the reported 14B results.
+- `qwen25_7b`: Qwen2.5-Coder-7B-Instruct on two RTX 3090 GPUs. Reproduces the reported 7B results.
+- `rtx3090`: the original Qwen3-Coder-30B-A3B configuration on two RTX 3090 GPUs, kept for reference. It scored 0/6 in strict evaluation.
+- `a100`: the Qwen3-Coder-30B-A3B configuration for an A100-80GB.
+- `local_4050`: a tiny-model smoke test for a single laptop GPU.
+
+If `--profile` is omitted, `run_pipeline.py` defaults to `rtx3090`, so pass the profile explicitly.
 
 ## Reproduce the Reported Results (Trained Models)
 
@@ -52,6 +60,24 @@ downloaded from Google Drive; the links are set at the top of
 `scripts/reproduce.sh` (or via `DRIVE_URL_7B` / `DRIVE_URL_14B`).
 Compile and correctness outcomes reproduce exactly on the same GPU type
 (greedy decoding, fixed seeds); measured speedups are compared within 15%.
+
+## Results at a Glance
+
+Strict evaluation: 6 float32 tasks (3 training, 3 holdout), one greedy attempt per task, 1,000 correctness cases, Compute Sanitizer memcheck and a 30 s paired timing window on an RTX 3090. Speedups are against PyTorch eager.
+
+| Model | Checkpoint | Strict pass (6 tasks) | Notes |
+| :--- | :--- | ---: | :--- |
+| Qwen3-Coder-30B-A3B (`rtx3090` profile) | Base, SFT, Arm B | 0/6 | Every task failed the static checks (missing `__global__` kernel or forbidden PyTorch shortcut) |
+| Qwen2.5-Coder-7B | Base | 1/6 | swish 2.42x |
+| Qwen2.5-Coder-7B | SFT | 1/6 | channel_rmsnorm 0.15x |
+| Qwen2.5-Coder-7B | Arm B (single- and multi-turn) | 3/6 | All 3 training tasks; median 0.73x single-turn, 0.74x multi-turn |
+| Qwen2.5-Coder-7B | Arm A (single- and multi-turn) | 3/6 | swish, channel_rmsnorm and the softmax holdout (0.01x) |
+| Qwen2.5-Coder-14B | Base, SFT | 1/6 | swish 2.41x |
+| Qwen2.5-Coder-14B | Arm B (single-turn) | 2/6 | swish 2.41x, channel_rmsnorm 0.26x, median 1.33x |
+| Qwen2.5-Coder-14B | Arm B (multi-turn) | 2/6 | swish 2.41x, channel_rmsnorm 4.96x, median 3.69x |
+| Qwen2.5-Coder-14B | Arm A (single- and multi-turn) | 1/6 | swish 2.41x |
+
+Training-rollout pass rates (for example 45.7% for 14B Arm B) are training metrics measured with the 64-case training verifier, not strict evaluation results. Full reports: [7B pipeline_report.md](results/lambda_rtx3090_qwen25_7b/eval_results/pipeline_report.md), [14B pipeline_report.md](results/lambda_rtx3090_qwen25_14b/eval_results/pipeline_report.md), and the 30B evaluation files in [results/lambda_rtx3090/](results/lambda_rtx3090/).
 
 ## Pipeline Overview
 
@@ -83,6 +109,8 @@ it-cuda-been-faster/
 |-- data/
 |   |-- tasks.py                  # Task registry, references, shapes, tolerances
 |   |-- example_store.py          # Teacher kernels and measurement overrides
+|   |-- teacher_measurements.json # Teacher speedups measured on an RTX 3090
+|   |-- curation/README.md        # Five-source data audit and curated split
 |   `-- README.md
 |-- docs/
 |   |-- ARCHITECTURE.md
@@ -111,9 +139,9 @@ it-cuda-been-faster/
 |   |-- pipeline/                 # Rollout manager, trajectory state, dispatchers
 |   |-- rewards/                  # Reward engine, anti-hack checks, archive
 |   |-- trainers/                 # Loss functions, Dr. GRPO, contrastive trainer
-|   |-- verifier/                 # Teammate verifier scaffolding
-|   |-- baselines/                # Teammate baseline kernels
-|   `-- analytics/                # Teammate telemetry analysis
+|   |-- verifier/                 # Sandboxed compile, correctness, memcheck and timing workers
+|   |-- baselines/                # Reference CUDA kernels (written, not yet compiled or benchmarked)
+|   `-- analytics/                # Roofline utilization, fake-gain detection and telemetry analysis
 |-- tests/
 |   |-- test_pipeline.py
 |   |-- test_multiturn_pipeline.py
@@ -131,7 +159,7 @@ it-cuda-been-faster/
 3. **Correctness.** Every configured shape and seed must match the reference. Column max requires exact equality. Other tasks use `rtol=1e-4` and `atol=1e-4`. Input mutation, output aliasing, wrong shape, wrong dtype, and non-finite values are rejected.
 4. **Timing.** Ten warmup iterations run on multiple input buffers, followed by seven chronological blocks of ten paired runs. Block ratio variance above 0.005 rejects the candidate. Measurements below 0.005 ms are rejected.
 5. **Fake gain and cache checks.** Achieved bandwidth is compared with the device peak, implausible speedups are rejected, and a post-timing correctness check runs on fresh inputs.
-6. **Optional sanitizer.** `compute-sanitizer` memcheck can be enabled for additional memory safety checks.
+6. **Memory safety.** The evaluation verifier profile (`VerifierConfig.evaluation()` in `src/verifier/config.py`) runs Compute Sanitizer memcheck with `PYTORCH_NO_CUDA_MEMORY_CACHING=1`, so out-of-bounds writes hidden by the caching allocator are caught. It is off in the training profile for speed.
 
 For a compiled, correct, and stable kernel:
 
@@ -172,7 +200,7 @@ Stored teacher kernels are useful only when their speedups were measured on the 
 python scripts/verify_teachers.py --config configs/multiturn_grpo.yaml --device cuda:0
 ```
 
-This writes `data/teacher_measurements.json`. The prompt builder reads that file and marks measured entries as verified. Unverified placeholders remain visible in the prompt with an `(unverified)` note.
+This writes `data/teacher_measurements.json`. The prompt builder reads that file and marks measured entries as verified. Unverified placeholders remain visible in the prompt with an `(unverified)` note. All nine teachers in this repository have been measured on an RTX 3090.
 
 ## Training
 
@@ -269,12 +297,14 @@ The suite covers task registration, teacher storage, prompt construction, static
 
 - The custom trainer targets one training GPU. Multi-GPU DDP is not implemented.
 - Generation uses the Hugging Face `generate` API. A paged vLLM backend is not included.
-- Placeholder teacher speedups must be replaced with measurements on the target GPU before reporting results.
+- Teacher speedups in `data/teacher_measurements.json` were measured on an RTX 3090. Re-measure them on other GPUs before comparing results.
+- Each configuration was trained once with a fixed seed. The strict evaluation covers 6 tasks with one greedy attempt per task.
+- Reported speedups are against PyTorch eager; `torch.compile` results are not reported.
 - `compute-sanitizer` availability and SLURM module names vary by cluster.
 
 ## References
 
-- Li, X., Sun, X., Wang, A., Li, J., & Shum, C. (2026). CUDA-L1: Improving CUDA Optimization via Contrastive Reinforcement Learning. ICLR.
-- Baronio, C., Marsella, P., Pan, B., & Alberti, S. (2025). Kevin-32B: Multi-Turn RL for Writing CUDA Kernels. Cognition Blog.
+- Li, X., Sun, X., Wang, A., Li, J., & Shum, C. (2026). CUDA-L1: Improving CUDA Optimization via Contrastive Reinforcement Learning. ICLR 2026. arXiv:2507.14111.
+- Baronio, C., Marsella, P., Pan, B., Guo, S., & Alberti, S. (2026). Kevin: Multi-Turn RL for Generating CUDA Kernels. ICLR 2026. arXiv:2507.11948.
 - Ouyang, S., et al. (2025). KernelBench: Can LLMs Write Efficient GPU Kernels? ICML.
 - Terminal-Bench: Evaluating Foundation Models on Realistic Software Engineering Tasks.
